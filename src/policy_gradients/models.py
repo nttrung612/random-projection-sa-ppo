@@ -6,6 +6,57 @@ import torch.nn.functional as F
 from torch.nn.utils.rnn import pad_sequence, pack_padded_sequence, pad_packed_sequence
 from .torch_utils import *
 
+########################
+### RANDOM PROJECTION LAYERS
+########################
+
+class RPLNLayer(nn.Module):
+    def __init__(self, in_features, out_features):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        
+        scale = 1.0 / math.sqrt(out_features)
+        W_RP = ch.randn(out_features, in_features) * scale
+        self.register_buffer('W_RP', W_RP)
+        
+        self.layer_norm = nn.LayerNorm(out_features, elementwise_affine=False)
+        self.relu = nn.ReLU()
+
+    def forward(self, x):
+        projected = F.linear(x, self.W_RP)
+        z = self.relu(self.layer_norm(projected))
+        return z
+
+class ResRPLayer(nn.Module):
+    def __init__(self, in_features, out_features, init_alpha=0.1):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        
+        scale = 1.0 / math.sqrt(out_features)
+        W_RP = ch.randn(out_features, in_features) * scale
+        self.register_buffer('W_RP', W_RP)
+        
+        if in_features == out_features:
+            self.W_skip = nn.Identity()
+        else:
+            self.W_skip = nn.Linear(in_features, out_features, bias=False)
+            
+        init_theta = math.log(init_alpha / (1.0 - init_alpha))
+        self.theta = nn.Parameter(ch.tensor([init_theta], dtype=ch.float32))
+        
+        self.layer_norm = nn.LayerNorm(out_features, elementwise_affine=False)
+        self.relu = nn.ReLU()
+
+    def forward(self, x):
+        rp_out = F.linear(x, self.W_RP)
+        skip_out = self.W_skip(x)
+        alpha = ch.sigmoid(self.theta)
+        blended = alpha * rp_out + (1.0 - alpha) * skip_out
+        z = self.relu(self.layer_norm(blended))
+        return z
+
 '''
 Neural network models for estimating value and policy functions
 Contains:
@@ -57,7 +108,7 @@ class ValueDenseNet(nn.Module):
     fully connected hidden layers (by default 2 * 128-neuron layers),
     maps a state of size (state_dim) -> a scalar value.
     '''
-    def __init__(self, state_dim, init=None, hidden_sizes=(64, 64), activation=None):
+    def __init__(self, state_dim, init=None, hidden_sizes=(64, 64), activation=None, rp_type=None, d_prime=1024):
         '''
         Initializes the value network.
         Inputs:
@@ -82,6 +133,14 @@ class ValueDenseNet(nn.Module):
             self.affine_layers.append(l)
             prev = h
 
+        # add random projection
+        if rp_type == 'rpln':
+            self.rp_layer = RPLNLayer(prev, d_prime)
+            prev = d_prime
+        elif rp_type == 'resrp':
+            self.rp_layer = ResRPLayer(prev, d_prime)
+            prev = d_prime
+
         self.final = nn.Linear(prev, 1)
         if init is not None:
             initialize_weights(self.final, init, scale=1.0)
@@ -101,6 +160,11 @@ class ValueDenseNet(nn.Module):
         '''
         for affine in self.affine_layers:
             x = self.activation(affine(x))
+
+        # add random projection layer forward
+        if hasattr(self, 'rp_layer'):
+            x = self.rp_layer(x)
+
         value = self.final(x)
         return value
 
@@ -440,7 +504,8 @@ class CtsPolicy(nn.Module):
     which parameterize a gaussian distribution.
     '''
     def __init__(self, state_dim, action_dim, init, hidden_sizes=HIDDEN_SIZES,
-                 time_in_state=False, share_weights=False, activation=None, use_merged_bias=False):
+                 time_in_state=False, share_weights=False, activation=None, use_merged_bias=False, 
+                 rp_type=None, d_prime=1024):
         super().__init__()
         if isinstance(activation, str):
             self.activation = activation_with_name(activation)()
@@ -464,6 +529,14 @@ class CtsPolicy(nn.Module):
             initialize_weights(lin, init)
             self.affine_layers.append(lin)
             prev_size = i
+
+        # add random projection
+        if rp_type == 'rpln':
+            self.rp_layer = RPLNLayer(prev_size, d_prime)
+            prev_size = d_prime
+        elif rp_type == 'resrp':
+            self.rp_layer = ResRPLayer(prev_size, d_prime)
+            prev_size = d_prime
 
         if use_merged_bias:
             self.final_mean = nn.Linear(prev_size + 1, action_dim, bias=False)
@@ -498,6 +571,10 @@ class CtsPolicy(nn.Module):
             else:
                 pass
             x = self.activation(affine(x))
+
+        # add random projection layer forward
+        if hasattr(self, 'rp_layer'):
+            x = self.rp_layer(x)
         
         if self.use_merged_bias:
             bias_padding = ch.ones(x.size(0),1)

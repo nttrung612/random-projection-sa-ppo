@@ -83,11 +83,18 @@ class Trainer():
         self.log_every = log_every
         self.policy_net_class = policy_net_class
 
+        rp_kwargs = {}
+        if hasattr(self.params, "RP_TYPE") and self.params.RP_TYPE is not None:
+            rp_kwargs['rp_type'] = self.params.RP_TYPE
+        if hasattr(self.params, "D_PRIME") and self.params.D_PRIME is not None:
+            rp_kwargs['d_prime'] = self.params.D_PRIME
+
         # Instantiation
         self.policy_model = policy_net_class(self.NUM_FEATURES, self.NUM_ACTIONS,
                                              self.INITIALIZATION,
                                              time_in_state=time_in_state,
-                                             activation=self.policy_activation)
+                                             activation=self.policy_activation,
+                                             **rp_kwargs)
 
         # Instantiate convex relaxation model when mode is 'robust_ppo'
         if self.MODE == 'robust_ppo' or self.MODE == 'adv_sa_ppo':
@@ -110,12 +117,13 @@ class Trainer():
             self.adversary_policy_model = policy_net_class(self.NUM_FEATURES, self.NUM_FEATURES,
                                                  self.INITIALIZATION,
                                                  time_in_state=time_in_state,
-                                                 activation=self.policy_activation)
+                                                 activation=self.policy_activation,
+                                                 **rp_kwargs)
             # Optimizer for adversary
             self.params.ADV_POLICY_ADAM = optim.Adam(self.adversary_policy_model.parameters(), lr=self.ADV_PPO_LR_ADAM, eps=1e-5)
 
             # Adversary value function.
-            self.adversary_val_model = value_net_class(self.NUM_FEATURES, self.INITIALIZATION)
+            self.adversary_val_model = value_net_class(self.NUM_FEATURES, self.INITIALIZATION, **rp_kwargs)
             self.adversary_val_opt = optim.Adam(self.adversary_val_model.parameters(), lr=self.ADV_VAL_LR, eps=1e-5)
             assert self.adversary_policy_model.discrete == (self.AGENT_TYPE == "discrete")
 
@@ -150,7 +158,7 @@ class Trainer():
             self.params.NUM_FEATURES = self.NUM_FEATURES + 1
 
         # Value function optimization
-        self.val_model = value_net_class(self.NUM_FEATURES, self.INITIALIZATION)
+        self.val_model = value_net_class(self.NUM_FEATURES, self.INITIALIZATION, **rp_kwargs)
         self.val_opt = optim.Adam(self.val_model.parameters(), lr=self.VAL_LR, eps=1e-5) 
         assert self.policy_model.discrete == (self.AGENT_TYPE == "discrete")
 

@@ -37,7 +37,8 @@ class Env:
         
         # Number of features
         assert len(self.env.observation_space.shape) == 1
-        self.num_features = self.env.reset().shape[0]
+        reset_ret = self.env.reset()
+        self.num_features = reset_ret[0].shape[0] if isinstance(reset_ret, tuple) else reset_ret.shape[0]
 
         # Support for state normalization or using time as a feature
         self.state_filter = Identity()
@@ -93,10 +94,12 @@ class Env:
     
 
     def reset(self):
-        # Set a deterministic random seed for reproduicability
-        self.env.seed(random.getrandbits(31))
         # Reset the state, and the running total reward
-        start_state = self.env.reset()
+        reset_ret = self.env.reset(seed=random.getrandbits(31))
+        if isinstance(reset_ret, tuple):
+            start_state, info = reset_ret
+        else:
+            start_state = reset_ret
         self.total_true_reward = 0.0
         self.counter = 0.0
         self.episode_counter += 1
@@ -108,7 +111,13 @@ class Env:
         return self.state_filter(start_state, reset=True)
 
     def step(self, action):
-        state, reward, is_done, info = self.env.step(action)
+        step_ret = self.env.step(action)
+        if len(step_ret) == 5:
+            state, reward, terminated, truncated, info = step_ret
+            is_done = terminated or truncated
+        else:
+            state, reward, is_done, info = step_ret
+
         if self.show_env:
             self.env.render()
         # Frameskip (every 6 frames, will be rendered at 25 fps)
