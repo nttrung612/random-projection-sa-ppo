@@ -1,4 +1,6 @@
 {
+	"rp_type": "rpln",
+	"d_prime": 1024,
     "adam_eps": 1e-05,
     "adv_adversary_ratio": 1.0,
     "adv_adversary_steps": 1,

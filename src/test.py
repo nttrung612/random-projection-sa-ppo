@@ -24,7 +24,7 @@ logging.disable(logging.INFO)
 def main(params):
     override_params = copy.deepcopy(params)
     excluded_params = ['config_path', 'out_dir_prefix', 'num_episodes', 'row_id', 'exp_id',
-            'load_model', 'seed', 'deterministic', 'noise_factor', 'compute_kl_cert', 'use_full_backward', 'sqlite_path', 'early_terminate']
+            'load_model', 'seed', 'deterministic', 'noise_factor', 'compute_kl_cert', 'use_full_backward', 'sqlite_path', 'early_terminate', 'rp_type', 'd_prime']
     sarsa_params = ['sarsa_enable', 'sarsa_steps', 'sarsa_eps', 'sarsa_reg', 'sarsa_model_path']
     imit_params =  ['imit_enable', 'imit_epochs', 'imit_model_path', 'imit_lr']
  
@@ -93,7 +93,10 @@ def main(params):
     else:
         # Load from experiment directory. No need to use a config.
         base_directory = params['out_dir']
-        store = Store(base_directory, params['exp_id'], mode='r')
+        exp_id = params['exp_id']
+        if exp_id.startswith(base_directory):
+            exp_id = os.path.relpath(exp_id, base_directory)
+        store = Store(base_directory, exp_id, mode='r')
         if params['row_id'] < 0:
             row = store['final_results'].df
         else:

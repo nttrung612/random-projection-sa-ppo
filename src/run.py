@@ -295,6 +295,10 @@ def add_common_parser_opts(parser):
                         help='gradient norm clipping (-1 for no clipping)')
     parser.add_argument('--policy-activation', type=str,
                         help='activation function for countinous policy network')
+    parser.add_argument('--rp-type', type=str, choices=['rpln', 'resrp'],
+                        help='random projection layer type for policy network')
+    parser.add_argument('--d-prime', type=int,
+                        help='output dimension for random projection layer')
     
     # TRPO parameters
     parser.add_argument('--max-kl', type=float, help='trpo max kl hparam')
@@ -402,7 +406,7 @@ if __name__ == '__main__':
     seed = params['seed']
     json_params = json.load(open(args.config_path))
 
-    extra_params = ['config_path', 'out_dir_prefix', 'load_model', 'no_load_adv_policy', 'adv_policy_only', 'deterministic', 'seed']
+    extra_params = ['config_path', 'out_dir_prefix', 'load_model', 'no_load_adv_policy', 'adv_policy_only', 'deterministic', 'seed', 'rp_type', 'd_prime']
     params = override_json_params(params, json_params, extra_params)
 
     if params['adv_policy_only']:
